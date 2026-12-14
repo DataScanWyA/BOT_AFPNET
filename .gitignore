@@ -1,0 +1,26 @@
+# Local configuration contains AFPnet and database credentials.
+config.py
+conexion.py
+.env
+.env.*
+!.env.example
+
+# Python environments and generated files.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Runtime data and logs.
+*.log
+*.pkl
+
+# Local Windows launchers and installer.
+*.bat
+tesseract-ocr-w64-setup-*.exe
+
+# Old local copy.
+main-OLD.py
