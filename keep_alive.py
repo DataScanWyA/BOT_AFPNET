@@ -11,6 +11,7 @@ import socket
 import random
 from session_manager import guardar_cookies
 from config import URL_INTERNA, HEADERS
+from horario import en_horario
 
 
 def iniciar_keep_alive(session, usuario_login, login_func,bot_activo):
@@ -19,6 +20,9 @@ def iniciar_keep_alive(session, usuario_login, login_func,bot_activo):
 
         while True:
             time.sleep(900)  # sigue chequeando cada 2.5 min
+
+            if not en_horario():
+                continue
 
             tiempo_actual = time.time()
             tiempo_transcurrido = tiempo_actual - tiempo_ultimo_login

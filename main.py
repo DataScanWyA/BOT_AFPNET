@@ -1,24 +1,16 @@
 from multiprocessing import Manager, Process
 from session_manager import login, cargar_cookies, sesion_activa, session
 from keep_alive import iniciar_keep_alive
-from config import URL_INTERNA, HEADERS, HORA_LIMITE_APAGADO, USUARIOS_LOGIN
+from config import URL_INTERNA, HEADERS, USUARIOS_LOGIN
 from consulta_masiva import consultar_afiliado_masivo, procesar_y_guardar_respuesta
 from conexion import obtener_conexion
+from horario import en_horario
 from threading import Event
-from datetime import datetime, time as dtime
 
 import requests
 import time
 
 global_cookies_store = {}
-
-def es_hora_limite():
-    try:
-        h, m = map(int, HORA_LIMITE_APAGADO.split(":"))
-        limite = dtime(h, m)
-        return limite <= datetime.now().time() <= dtime.max
-    except Exception as e:
-        return dtime(16, 0) <= datetime.now().time() <= dtime.max
 
 def actualizar_flag_detalle(id_peticion, dni):
     with obtener_conexion() as conn:
@@ -97,6 +89,9 @@ def iniciar_bot(usuario_login, bot_index, shared_data):
 
     # Esperar hasta tener sesión activa válida
     while True:
+        if not en_horario():
+            time.sleep(30)
+            continue
         if cargar_cookies(usuario_login['NombreUsuario'], session) and sesion_activa(session):
             print(f"🟢 Sesión activa desde cookies para {usuario_login['NombreUsuario']}")
             break
@@ -114,11 +109,12 @@ def iniciar_bot(usuario_login, bot_index, shared_data):
     print(f"✅ Bot {bot_index} listo para {usuario_login['NombreUsuario']} y escuchando...")
 
     id_peticion_actual = None
+    dnis_pendientes = None
 
     while True:
-        if es_hora_limite():
-            print(f"🛑 {datetime.now().strftime('%H:%M:%S')} → Bot {bot_index} finaliza por límite horario.")
-            break
+        if not en_horario():
+            time.sleep(30)
+            continue
 
         # Verificación y recuperación de sesión
         if not sesion_activa(session):
@@ -171,17 +167,20 @@ def iniciar_bot(usuario_login, bot_index, shared_data):
         # Sincronización de nueva petición detectada
         if id_peticion != id_peticion_actual:
             id_peticion_actual = id_peticion
+            dnis_pendientes = None
 
         # 2. PROCESAMIENTO DE DNIs POR CADA WORKER
         if not shared_data["procesados"].get(str(bot_index), False):
-            lista_dnis = obtener_dnis_por_orden(id_peticion, bot_index)
+            if dnis_pendientes is None:
+                dnis_pendientes = list(obtener_dnis_por_orden(id_peticion, bot_index))
             
-            if lista_dnis:
-                print(f"📋 Bot {bot_index} recibió {len(lista_dnis)} DNIs para Petición {id_peticion}.")
+            if dnis_pendientes:
+                print(f"📋 Bot {bot_index} tiene {len(dnis_pendientes)} DNIs para Petición {id_peticion}.")
 
-                for dni, id_dni in lista_dnis:
-                    if es_hora_limite():
+                while dnis_pendientes:
+                    if not en_horario():
                         break
+                    dni, id_dni = dnis_pendientes[0]
                     
                     print(f"🔎 Bot {bot_index} procesando DNI: {dni}")
                     bot_activo.set()
@@ -199,16 +198,19 @@ def iniciar_bot(usuario_login, bot_index, shared_data):
 
                     if not resultado or resultado == "RELOGIN":
                         print(f"⚠️ Bot {bot_index} falló en DNI {dni}.")
+                        dnis_pendientes.pop(0)
                         continue
 
                     procesar_y_guardar_respuesta(resultado, id_peticion, dni, id_dni)
+                    dnis_pendientes.pop(0)
             else:
                 print(f"ℹ️ Bot {bot_index} no tiene DNIs pendientes para Petición {id_peticion}.")
 
-            # Marcamos a este worker como terminado para esta petición
-            procesados_temp = dict(shared_data["procesados"])
-            procesados_temp[str(bot_index)] = True
-            shared_data["procesados"] = procesados_temp
+            if not dnis_pendientes:
+                # Solo cerrar este worker cuando terminó todos sus DNIs.
+                procesados_temp = dict(shared_data["procesados"])
+                procesados_temp[str(bot_index)] = True
+                shared_data["procesados"] = procesados_temp
 
         # 3. BOT 0: Cierre seguro de petición sin bloqueos infinitos
         if bot_index == 0 and id_peticion is not None:
