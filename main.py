@@ -196,6 +196,12 @@ def iniciar_bot(usuario_login, bot_index, shared_data):
                     finally:
                         bot_activo.clear()
 
+                    if resultado == "TIMEOUT":
+                        # Reintentar este DNI más tarde sin detener los demás.
+                        dnis_pendientes.append(dnis_pendientes.pop(0))
+                        time.sleep(5)
+                        continue
+
                     if not resultado or resultado == "RELOGIN":
                         print(f"⚠️ Bot {bot_index} falló en DNI {dni}.")
                         dnis_pendientes.pop(0)

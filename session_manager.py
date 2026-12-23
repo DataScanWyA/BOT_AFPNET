@@ -29,6 +29,7 @@ CHAR_WHITELIST = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 global_cookies_store = {}
 session = requests.Session()
 session.headers.update(HEADERS)
+TIMEOUT_AFP = (10, 30)  # conexión, lectura (segundos)
 
 def guardar_cookies(usuario, session):
     global global_cookies_store
@@ -45,8 +46,11 @@ def cargar_cookies(usuario, session):
 
 def sesion_activa(session):
     try:
-        res = session.get(URL_INTERNA)
+        res = session.get(URL_INTERNA, timeout=TIMEOUT_AFP)
         return "Cerrar Sesión" in res.text
+    except requests.exceptions.Timeout:
+        print("Tiempo de espera agotado al comprobar la sesión de AFPnet.")
+        return False
     except:
         return False
 def _normalizar_captcha(texto):
@@ -163,7 +167,12 @@ def login(usuario_login):
     intento = 0
 
     while intento < max_intentos:
-        response = session.get(URL_LOGIN)
+        try:
+            response = session.get(URL_LOGIN, timeout=TIMEOUT_AFP)
+        except requests.exceptions.Timeout:
+            print(f"Tiempo de espera agotado al abrir el login de {usuario_login['NombreUsuario']}.")
+            intento += 1
+            continue
 
         if response.status_code != 200:
             return None
@@ -200,7 +209,12 @@ def login(usuario_login):
             "__RequestVerificationToken": token
         }
 
-        r = session.post(URL_LOGIN, data=data, headers=HEADERS)
+        try:
+            r = session.post(URL_LOGIN, data=data, headers=HEADERS, timeout=TIMEOUT_AFP)
+        except requests.exceptions.Timeout:
+            print(f"Tiempo de espera agotado al enviar el login de {usuario_login['NombreUsuario']}.")
+            intento += 1
+            continue
         if r.status_code == 200 and "Cerrar Sesión" in r.text:
             print(f"✅ Login exitoso para {usuario_login['NombreUsuario']}.")
             guardar_cookies(usuario_login['NombreUsuario'], session)

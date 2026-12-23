@@ -11,6 +11,8 @@ from config import HEADERS
 
 URL_CONSULTA = "https://www.afpnet.com.pe/GestionarAfiliado/Afiliado/ConsultarAfiliado"
 URL_POST = "https://www.afpnet.com.pe/GestionarAfiliado/Afiliado/ConsultarAfiliado"
+TIMEOUT_AFP = (10, 30)  # conexión, lectura (segundos)
+INTENTOS_CONSULTA = 2
 
 
 def vacio_a_null(valor):
@@ -120,9 +122,24 @@ def procesar_y_guardar_respuesta(html_text, id_peticion, dni, id_dni):
 
 
 def consultar_afiliado_masivo(dni, session):
+    for intento in range(1, INTENTOS_CONSULTA + 1):
+        try:
+            return _consultar_afiliado_una_vez(dni, session)
+        except requests.exceptions.Timeout as e:
+            mensaje = (
+                f"{datetime.now()} - DNI: {dni} - AFPnet agotó el tiempo de espera "
+                f"(intento {intento}/{INTENTOS_CONSULTA}): {e}"
+            )
+            print(mensaje)
+            with open("errores_afp.log", "a", encoding="utf-8") as log:
+                log.write(mensaje + "\n")
+    return "TIMEOUT"
 
-    session.get("https://www.afpnet.com.pe/Sistema", headers=HEADERS)
-    res = session.get(URL_CONSULTA, headers=HEADERS)
+
+def _consultar_afiliado_una_vez(dni, session):
+
+    session.get("https://www.afpnet.com.pe/Sistema", headers=HEADERS, timeout=TIMEOUT_AFP)
+    res = session.get(URL_CONSULTA, headers=HEADERS, timeout=TIMEOUT_AFP)
     
     # ✅ Corregido a lxml_html para evitar el conflicto con el módulo html estándar
     doc = lxml_html.fromstring(res.text)
@@ -148,7 +165,7 @@ def consultar_afiliado_masivo(dni, session):
         "Referer": URL_CONSULTA
     }
 
-    r = session.post(URL_POST, headers=headers_post, data=data)
+    r = session.post(URL_POST, headers=headers_post, data=data, timeout=TIMEOUT_AFP)
 
     if r.status_code == 200:
         return r.text
