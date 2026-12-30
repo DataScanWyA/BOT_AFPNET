@@ -9,6 +9,8 @@ import pickle
 import os
 import re
 import base64
+import time
+from datetime import datetime
 from bs4 import BeautifulSoup
 from lxml import html
 from config import *
@@ -166,12 +168,30 @@ def login(usuario_login):
     max_intentos = 30
     intento = 0
 
+    def reintentar_por_conexion(etapa, error):
+        mensaje = (
+            f"{datetime.now().isoformat(timespec='seconds')} - "
+            f"Sin conexión con AFPnet durante {etapa} de "
+            f"{usuario_login['NombreUsuario']}: {error}. "
+            "Reintentando en 2 segundos."
+        )
+        print(mensaje)
+        try:
+            with open("errores_afp.log", "a", encoding="utf-8") as log:
+                log.write(mensaje + "\n")
+        except OSError as log_error:
+            print(f"No se pudo escribir en errores_afp.log: {log_error}")
+        time.sleep(2)
+
     while intento < max_intentos:
         try:
             response = session.get(URL_LOGIN, timeout=TIMEOUT_AFP)
         except requests.exceptions.Timeout:
             print(f"Tiempo de espera agotado al abrir el login de {usuario_login['NombreUsuario']}.")
             intento += 1
+            continue
+        except requests.exceptions.ConnectionError as e:
+            reintentar_por_conexion("abrir login", e)
             continue
 
         if response.status_code != 200:
@@ -214,6 +234,9 @@ def login(usuario_login):
         except requests.exceptions.Timeout:
             print(f"Tiempo de espera agotado al enviar el login de {usuario_login['NombreUsuario']}.")
             intento += 1
+            continue
+        except requests.exceptions.ConnectionError as e:
+            reintentar_por_conexion("enviar login", e)
             continue
         if r.status_code == 200 and "Cerrar Sesión" in r.text:
             print(f"✅ Login exitoso para {usuario_login['NombreUsuario']}.")
